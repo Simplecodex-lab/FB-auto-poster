@@ -28,7 +28,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build APKs
-        run: gradle --no-daemon assembleDebug assembleRelease
+        run: gradle --no-daemon assembleDebug
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
@@ -37,4 +37,3 @@ jobs:
           if-no-files-found: error
           path: |
             app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
