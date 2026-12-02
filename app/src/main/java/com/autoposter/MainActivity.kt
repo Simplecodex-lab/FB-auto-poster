@@ -238,7 +238,7 @@ private fun SettingsScreen(modifier: Modifier, settings: AppSettings, token: Str
             ExposedDropdownMenuBox(expanded = typeExpanded, onExpandedChange = { typeExpanded = !typeExpanded }) {
                 OutlinedTextField(settings.defaultPostType, {}, readOnly = true, label = { Text("Default post type for new videos") }, modifier = Modifier.menuAnchor().fillMaxWidth())
                 ExposedDropdownMenu(typeExpanded, { typeExpanded = false }) {
-                    listOf("Reel", "Standard Video").forEach { ExposedDropdownMenuItem(text = { Text(it) }, onClick = { onSettings(settings.copy(defaultPostType = it)); typeExpanded = false }) }
+                    listOf("Reel", "Standard Video").forEach { DropdownMenuItem(text = { Text(it) }, onClick = { onSettings(settings.copy(defaultPostType = it)); typeExpanded = false }) }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Dry Run"); Text("Simulate queue processing; do not contact Facebook", style = MaterialTheme.typography.bodySmall) }; Switch(settings.dryRun, { onSettings(settings.copy(dryRun = it)) }) }
