@@ -9,69 +9,60 @@ import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import kotlinx.coroutines.guava.await
 import com.autoposter.PosterApplication
-import com.autoposter.R
 import com.autoposter.data.PostLog
 import com.autoposter.data.TokenStore
 import com.autoposter.graph.GraphApi
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.guava.await
 
 class PublishWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     companion object {
         const val KEY_ITEM_ID = "queue_item_id"
         const val KEY_SCHEDULED = "scheduled"
-        const val KEY_SLOT = "slot_key"
         private const val CHANNEL_ID = "publishing"
     }
 
     override suspend fun doWork(): Result {
         val dao = (applicationContext as PosterApplication).database.dao()
         val scheduled = inputData.getBoolean(KEY_SCHEDULED, false)
-        val slot = inputData.getString(KEY_SLOT)
         val itemId = inputData.getLong(KEY_ITEM_ID, -1L)
-        if (scheduled && !slot.isNullOrBlank() && dao.successfulSlotExists(slot)) {
-            PosterScheduler.scheduleNext(applicationContext)
-            return Result.success()
-        }
-        val item = if (itemId > 0) dao.getItem(itemId) else dao.firstItem()
-        if (item == null) {
-            if (scheduled) PosterScheduler.scheduleNext(applicationContext)
-            return Result.success()
-        }
+        val item = (if (itemId > 0) dao.getItem(itemId) else null) ?: return Result.success() // already posted or removed
+
+        val slot = if (scheduled) "item_${item.id}_${item.scheduledAt}" else null
+        if (slot != null && dao.successfulSlotExists(slot)) return Result.success()
+
         val attempt = if (scheduled) "Scheduled" else "Manual"
         try {
-            setForegroundAsync(createForeground("Publishing ${item.displayName}")).await()
+            runCatching { setForegroundAsync(createForeground("Publishing ${item.displayName}")).await() }
             val settings = dao.getSettings()
-            val dryRun = settings?.dryRun ?: true
-            if (dryRun) {
+            if (settings?.dryRun != false) {
+                val selectedPage = if (item.pageId.isBlank()) null else dao.getPage(item.pageId)
+                val destination = selectedPage?.name ?: "Page not selected"
                 dao.insertLog(PostLog(queueItemId = item.id, itemName = item.displayName, attemptType = attempt,
-                    status = "DRY RUN", message = "Simulated only; nothing was sent to Facebook.", slotKey = slot))
+                    status = "DRY RUN", message = "Simulated only; nothing was sent to Facebook. Target: $destination.", slotKey = slot))
                 dao.deleteItem(item.id)
             } else {
-                val pageId = settings?.pageId.orEmpty()
-                val token = TokenStore(applicationContext).getToken()
-                require(pageId.isNotBlank()) { "Enter a Facebook Page ID in Settings." }
-                require(token.isNotBlank()) { "Save a Page Access Token in Settings." }
+                require(item.pageId.isNotBlank()) { "Choose a Facebook Page for this video." }
+                val page = dao.getPage(item.pageId) ?: error("The selected Page is not saved. Add the Page again in the Pages tab.")
+                val token = TokenStore(applicationContext).getPageToken(page.pageId)
+                require(token.isNotBlank()) { "No encrypted Page token was saved for ${page.name}. Re-import Pages." }
                 val api = GraphApi(applicationContext.contentResolver)
                 val result = if (item.postType.equals("Reel", ignoreCase = true)) {
-                    api.publishReel(pageId, token, Uri.parse(item.uri), item.description)
+                    api.publishReel(page.pageId, token, Uri.parse(item.uri), item.description)
                 } else {
-                    api.publishStandard(pageId, token, Uri.parse(item.uri), item.title, item.description)
+                    api.publishStandard(page.pageId, token, Uri.parse(item.uri), item.title, item.description)
                 }
                 dao.insertLog(PostLog(queueItemId = item.id, itemName = item.displayName, attemptType = attempt,
-                    status = "SUCCESS", facebookId = result.id, message = result.message, slotKey = slot))
+                    status = "SUCCESS", facebookId = result.id, message = "${result.message} · Page: ${page.name} (${page.pageId})", slotKey = slot))
                 dao.deleteItem(item.id)
             }
             return Result.success()
         } catch (e: Exception) {
             val message = e.message ?: e.javaClass.simpleName
+            val target = if (item.pageId.isBlank()) "No target Page selected" else "Target Page ID ${item.pageId}"
             dao.insertLog(PostLog(queueItemId = item.id, itemName = item.displayName, attemptType = attempt,
-                status = "FAILED", message = message, slotKey = slot))
+                status = "FAILED", message = "$target · $message", slotKey = slot))
             return if (runAttemptCount < 3) Result.retry() else Result.failure()
-        } finally {
-            if (scheduled) PosterScheduler.scheduleNext(applicationContext)
         }
     }
 

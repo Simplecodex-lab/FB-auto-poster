@@ -1,8 +1,14 @@
 package com.autoposter.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+/**
+ * One video waiting to be published.
+ * scheduledAt == 0  -> saved as a Draft (no upload time yet)
+ * scheduledAt  > 0  -> Scheduled; uploads automatically at that moment (epoch millis)
+ */
 @Entity(tableName = "queue")
 data class QueueItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -12,7 +18,9 @@ data class QueueItem(
     val title: String,
     val description: String,
     val addedAt: Long = System.currentTimeMillis(),
-    val position: Int = 0
+    val position: Int = 0,
+    @ColumnInfo(defaultValue = "''") val pageId: String = "",
+    @ColumnInfo(defaultValue = "0") val scheduledAt: Long = 0
 )
 
 @Entity(tableName = "settings")
@@ -23,6 +31,13 @@ data class AppSettings(
     val dailyTime: String = "09:00",
     val defaultPostType: String = "Reel",
     val dryRun: Boolean = true
+)
+
+@Entity(tableName = "saved_pages")
+data class SavedPage(
+    @PrimaryKey val pageId: String,
+    val name: String,
+    val importedAt: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "post_logs")

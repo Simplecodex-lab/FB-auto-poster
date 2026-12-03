@@ -25,6 +25,44 @@ class GraphApi(private val resolver: ContentResolver) {
         .build()
 
     data class Result(val id: String, val message: String = "Published successfully")
+    data class ManagedPage(val id: String, val name: String, val accessToken: String)
+
+    fun listManagedPages(userToken: String): List<ManagedPage> {
+        val url = "https://graph.facebook.com/v21.0/me/accounts".toHttpUrl().newBuilder()
+            .addQueryParameter("fields", "id,name,access_token")
+            .addQueryParameter("limit", "100")
+            .addQueryParameter("access_token", userToken.trim())
+            .build()
+        val response = client.newCall(Request.Builder().url(url).get().build()).execute()
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful) throw IOException(apiError(body, response.code))
+        val rows = JSONObject(body).optJSONArray("data") ?: throw IOException("Meta response did not include a Pages list.")
+        val pages = buildList {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val id = row.optString("id")
+                val name = row.optString("name")
+                val token = row.optString("access_token")
+                if (id.isNotBlank() && name.isNotBlank() && token.isNotBlank()) add(ManagedPage(id, name, token))
+            }
+        }
+        if (pages.isEmpty()) throw IOException("No Pages with access tokens were returned. Check Page access and permissions pages_show_list and pages_manage_posts.")
+        return pages
+    }
+
+    fun fetchPage(pageId: String, token: String): ManagedPage {
+        val url = "https://graph.facebook.com/v21.0/${pageId.trim()}".toHttpUrl().newBuilder()
+            .addQueryParameter("fields", "id,name")
+            .addQueryParameter("access_token", token.trim())
+            .build()
+        val response = client.newCall(Request.Builder().url(url).get().build()).execute()
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful) throw IOException(apiError(body, response.code))
+        val json = JSONObject(body)
+        val id = json.optString("id").ifBlank { pageId.trim() }
+        val name = json.optString("name").ifBlank { id }
+        return ManagedPage(id, name, token.trim())
+    }
 
     fun verifyPage(pageId: String, token: String): String {
         val url = "https://graph.facebook.com/v21.0/${pageId.trim()}".toHttpUrl().newBuilder()
